@@ -66,8 +66,12 @@ studyplan remove <course>
 - A video is added only if it fits in the remaining time of today's budget.
   Exception: if nothing is planned yet, the next video is added even if it is
   longer than the whole budget, so a long lecture can never block a course.
-- `interleave` mode (default): one video from each course in turn, starting with the
-  course you have finished the least, so no course is starved when the budget is small.
+- `interleave` mode (default): choose the next video from the course with the
+  lowest projected completion percentage. The percentage is recalculated after each
+  selection, using watched video duration plus videos already selected for today.
+  Percentages are weighted by video length, not video count; ties follow course-add
+  order. A course's study-time factor affects whether a video fits the daily budget,
+  but does not change its completion percentage.
   `sequential` mode (opt-in): course 1 first, leftover time goes to course 2, etc.
 - Videos marked as already watched (`mark`, `add --watched`, or the video list in the
   TUI) are skipped and count as watched earlier, not toward today's progress. To count
