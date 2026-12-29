@@ -14,7 +14,7 @@ use crate::{planner, youtube::Fetched};
 pub enum Mode {
     /// Finish courses in the order they were added; leftover time goes to the next one
     Sequential,
-    /// Take one video from each course in turn, least-finished course first
+    /// Pick the next video from the course with the lowest completion percentage
     #[default]
     Interleave,
 }
