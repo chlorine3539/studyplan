@@ -61,29 +61,39 @@ pub fn build(courses: &[Course], mode: Mode, budget: u64, keep: Vec<TodoItem>) -
                 }
             }
         }
-        // Prioritize courses with the most study time left. Reducing the
-        // largest remaining workload first helps courses converge on the
-        // same estimated finish date; ties keep the order courses were added.
+        // Choose the course with the lowest projected completion percentage.
+        // Percentages use watched video duration, not the study-time factor.
+        // Every selected video updates projected progress before the next pick;
+        // ties keep the order courses were added.
         Mode::Interleave => {
-            let mut remaining: Vec<u64> = queues
-                .iter()
-                .map(|q| q.iter().map(|(c, v)| c.study_secs(v.duration_secs)).sum())
-                .collect();
+            let total_secs: Vec<u64> = courses.iter().map(Course::total_secs).collect();
+            let mut projected_watched: Vec<u64> =
+                courses.iter().map(Course::watched_secs).collect();
+
             loop {
                 let next = queues
                     .iter()
                     .enumerate()
                     .filter_map(|(i, q)| {
                         let &(c, v) = q.front()?;
-                        fits(used, c.study_secs(v.duration_secs)).then_some((i, c, v, remaining[i]))
+                        fits(used, c.study_secs(v.duration_secs)).then_some((i, c, v))
                     })
-                    .max_by(|a, b| a.3.cmp(&b.3).then_with(|| b.0.cmp(&a.0)));
-                let Some((i, c, v, _)) = next else {
+                    .min_by(|a, b| {
+                        // Compare fractions exactly (a / total_a vs b / total_b)
+                        // without floating-point rounding.
+                        let a_progress = u128::from(projected_watched[a.0])
+                            * u128::from(total_secs[b.0].max(1));
+                        let b_progress = u128::from(projected_watched[b.0])
+                            * u128::from(total_secs[a.0].max(1));
+                        a_progress.cmp(&b_progress).then_with(|| a.0.cmp(&b.0))
+                    });
+                let Some((i, c, v)) = next else {
                     break;
                 };
-                let duration = c.study_secs(v.duration_secs);
-                used += duration;
-                remaining[i] -= duration;
+
+                used += c.study_secs(v.duration_secs);
+                projected_watched[i] =
+                    projected_watched[i].saturating_add(v.duration_secs);
                 items.push(TodoItem {
                     course_id: c.id.clone(),
                     video_id: v.id.clone(),
@@ -146,16 +156,17 @@ mod tests {
     }
 
     #[test]
-    fn interleave_balances_remaining_study_time() {
+    fn interleave_prioritizes_the_lowest_completion_percentage() {
         let mut cs = vec![
-            course("a", &[30, 30, 30]),
-            course("b", &[30, 30, 30, 30, 30]),
+            course("a", &[30, 30]),
+            course("b", &[30, 30, 30, 30]),
         ];
         cs[0].videos[0].watched = true;
-        // a has 60 minutes left and b has 150. The plan reduces b first,
-        // then uses the remaining budget on a to bring the workloads closer.
+        // a starts at 50%; b starts at 0%. Projected percentages are
+        // recalculated after each selected video, so b gets two videos,
+        // then a gets one, then b gets the remaining slot in the budget.
         let plan = build(&cs, Mode::Interleave, 120 * 60, vec![]);
-        assert_eq!(ids(&plan), ["b0", "b1", "b2", "a1"]);
+        assert_eq!(ids(&plan), ["b0", "b1", "a1", "b2"]);
     }
 
     #[test]
@@ -168,13 +179,13 @@ mod tests {
     }
 
     #[test]
-    fn factors_are_applied_per_course() {
+    fn time_factor_affects_budget_fit_but_not_completion_percentage() {
         let mut cs = vec![course("math", &[30, 30, 30]), course("hist", &[30, 30, 30])];
         cs[0].time_factor = 2.0; // math: 60 min each, history: 30 min each
-        // Math starts with 180 minutes left versus history's 90, so it gets
-        // both videos that fit in the budget.
+        // Completion percentages are based on video length, while the factor
+        // still controls how much daily study budget each selection consumes.
         let plan = build(&cs, Mode::Interleave, 120 * 60, vec![]);
-        assert_eq!(ids(&plan), ["math0", "math1"]);
+        assert_eq!(ids(&plan), ["math0", "hist0", "hist1"]);
     }
 
     #[test]
