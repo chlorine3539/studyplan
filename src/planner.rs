@@ -170,6 +170,21 @@ mod tests {
     }
 
     #[test]
+    fn interleave_uses_duration_weighted_percentages_not_video_counts() {
+        let mut cs = vec![
+            course("a", &[90, 10]),
+            course("b", &[10, 90]),
+        ];
+        cs[0].videos[0].watched = true; // a is 90% complete
+        cs[1].videos[0].watched = true; // b is 10% complete
+
+        // Both courses have one of two videos watched, but b has completed
+        // much less of its total video time and therefore goes first.
+        let plan = build(&cs, Mode::Interleave, 100 * 60, vec![]);
+        assert_eq!(ids(&plan), ["b1", "a1"]);
+    }
+
+    #[test]
     fn time_factor_scales_what_a_video_costs() {
         let mut cs = vec![course("m", &[30, 30, 30, 30])];
         cs[0].time_factor = 2.0; // each 30 min video takes 60 min of study
